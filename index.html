@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hybrid</title>
+  <meta name="theme-color" content="#0b0f0e">
+  <!-- iPhone home-screen app settings -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Hybrid">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="view"></main>
+
+  <nav class="tabs">
+    <a href="#today" data-view="today"><span>◷</span>Today</a>
+    <a href="#meals" data-view="meals"><span>◒</span>Meals</a>
+    <a href="#groceries" data-view="groceries"><span>☰</span>Groceries</a>
+    <a href="#train" data-view="train"><span>▲</span>Train</a>
+    <a href="#gut" data-view="gut"><span>◎</span>Gut</a>
+    <a href="#setup" data-view="setup"><span>⚙</span>Setup</a>
+  </nav>
+
+  <div id="toast" role="status"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
