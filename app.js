@@ -43,10 +43,11 @@ function defaultState() {
       weekTypes: ["practice", "practice", "practice", "practice", "home", "away", "rest"],
       gymDays: [0, 2],
       classDays: [0, 1, 2, 3, 4],
+      weekly: [],     // your weekly timetable: { day: 0-6, start, end, name }
       times: {
         wake: "06:45", bed: "23:00", gameBed: "00:30",
         gym: "07:30", classStart: "09:30", classEnd: "14:30",
-        practice: "16:30", game: "19:30",
+        practice: "16:30", game: "19:30", depart: "",
         breakfast: "07:30", snack1: "10:30", lunch: "12:30", snack2: "15:00", dinner: "18:30"
       }
     },
@@ -56,7 +57,7 @@ function defaultState() {
     workouts: JSON.parse(JSON.stringify(DEFAULT_WORKOUTS)),
     logs: {},       // per date: { wo, sets: { exerciseId: [{w, r}] } }
     weights: {},    // per date: body weight in lb
-    ui: { week: 0, progEx: "trapdl", hideChecked: false }
+    ui: { week: 0, progEx: "trapdl", hideChecked: false, planDays: 14, openDay: "" }
   };
 }
 
@@ -114,7 +115,8 @@ function dayInfo(d) {
   const k = dkey(d), i = dow(d), st = S.settings, rec = S.days[k] || {};
   const type = rec.type || st.weekTypes[i];
   const gym = rec.gym ?? st.gymDays.includes(i);
-  const classes = rec.classes ?? st.classDays.includes(i);
+  // Classes are off by default on road days.
+  const classes = rec.classes ?? (st.classDays.includes(i) && type !== "away" && type !== "travel");
   const t = { ...st.times, ...(isGame(type) ? { bed: st.times.gameBed } : {}), ...(rec.t || {}) };
   return { d, k, i, type, gym, classes, t, rec };
 }
@@ -182,7 +184,26 @@ function timeline(d) {
   const meals = Object.fromEntries(mealsFor(d));
   const add = (time, id, title, sub, kind, recipe) => items.push({ time, id, title, sub, kind, recipe });
   const mealLine = id => { const r = R(id); return r ? `${r.kcal} kcal · ${r.p}P ${r.c}C ${r.f}F · ${r.fib} g fibre` : ""; };
-  const meal = (time, slot, prefix) => { const r = R(meals[slot]); if (r) add(time, slot, (prefix || SLOT_LABEL[slot]) + ": " + r.name, mealLine(r.id), "meal", r.id); };
+  // Class and weekly timetable blocks
+  const busy = [];
+  if (info.classes) {
+    const weekly = (S.settings.weekly || []).filter(w => Number(w.day) === info.i).sort((a, b) => toMin(a.start) - toMin(b.start));
+    if (weekly.length) weekly.forEach((w, n) => {
+      add(w.start, "wk" + n, w.name || "Class", w.end ? "Until " + t12(w.end) : "", "work");
+      if (w.end) busy.push([toMin(w.start), toMin(w.end)]);
+    });
+    else {
+      add(t.classStart, "class", "Classes", "Until " + t12(t.classEnd) + ". Pack your snack and water", "work");
+      busy.push([toMin(t.classStart), toMin(t.classEnd)]);
+    }
+  }
+  const clash = time => busy.some(([a, b]) => toMin(time) >= a && toMin(time) < b);
+  const meal = (time, slot, prefix) => {
+    const r = R(meals[slot]);
+    if (r) add(time, slot, (prefix || SLOT_LABEL[slot]) + ": " + r.name, (clash(time) ? "In class: pack it. " : "") + mealLine(r.id), "meal", r.id);
+  };
+  // Your own events for this date
+  (info.rec.events || []).forEach((ev, n) => add(ev.time, "ev" + n, ev.label, "", "plan"));
 
   add(t.wake, "wake", "Wake up", "Big glass of water, daylight, then log Whoop and gut check-in", "life");
 
@@ -190,14 +211,13 @@ function timeline(d) {
   if (info.gym) {
     const wo = workout(workoutIdFor(d));
     const lift = toMin(t.gym);
-    if (lift < toMin(t.breakfast)) {
+    if (lift <= toMin(t.breakfast) + 30) {   // lifting around breakfast time: small snack before, breakfast after
       add(fromMin(Math.max(lift - 30, toMin(t.wake) + 5)), "prelift", "Pre-lift: banana + water", "Light carbs so you have gas in the tank", "meal");
       breakfastTime = fromMin(lift + 60);
     }
     add(t.gym, "gym", wo ? wo.name : "Gym", wo ? `${wo.items.length} exercises · 30-45 min · log it in Train` : "", "train");
   }
   meal(breakfastTime, "breakfast");
-  if (info.classes) add(t.classStart, "class", "Classes", "Until " + t12(t.classEnd) + ". Pack your snack and water", "work");
   meal(t.snack1, "snack1");
   meal(t.lunch, "lunch");
   add(fromMin(toMin(t.lunch) + 30), "walk", "10-minute walk", "Helps digestion and bloating", "move");
@@ -211,7 +231,10 @@ function timeline(d) {
     add(fromMin(after - 15), "mobility", "Mobility flush (10 min)", "Hips, groin and back after skating", "move");
   } else if (isGame(info.type)) {
     const g = toMin(t.game);
-    if (info.type === "away") add(fromMin(g - 300), "pack", "Pack for the bus", "Pre-game snack, post-game wrap, chocolate milk, water", "life");
+    if (info.type === "away" && t.depart) {
+      add(fromMin(toMin(t.depart) - 60), "pack", "Pack for the bus", "Pre-game snack, post-game wrap, chocolate milk, water", "life");
+      add(t.depart, "depart", "Bus leaves", "Bring water and your pre-game snack", "life");
+    } else if (info.type === "away") add(fromMin(g - 300), "pack", "Pack for the bus", "Pre-game snack, post-game wrap, chocolate milk, water", "life");
     meal(fromMin(g - 210), "dinner", "Pre-game meal");
     meal(fromMin(g - 75), "pregame");
     add(t.game, "game", "Game", "Sip water between periods", "train");
@@ -220,7 +243,10 @@ function timeline(d) {
     kitchen = false;
   } else {
     meal(t.snack2, "snack2");
-    if (info.type === "travel") add(t.snack2, "pack", "Travel day", "Pack tuna wraps, trail mix and a full water bottle", "life");
+    if (info.type === "travel") {
+      add(t.depart ? fromMin(toMin(t.depart) - 60) : t.snack2, "pack", "Travel day: pack food", "Tuna wraps, trail mix and a full water bottle", "life");
+      if (t.depart) add(t.depart, "depart", "Leave", "", "life");
+    }
     else add(fromMin(toMin(t.snack2) + 60), "zone2", "Optional: 30 min zone 2", "Easy bike or incline walk builds your engine", "move");
   }
   if (!isGame(info.type)) meal(dinnerTime, "dinner");
@@ -254,7 +280,7 @@ function macroGrid(have, goal) {
 
 function render() {
   document.querySelectorAll(".tabs a").forEach(a => a.classList.toggle("on", a.dataset.view === view));
-  const fn = { today: renderToday, meals: renderMeals, groceries: renderGroceries, train: renderTrain, gut: renderGut, setup: renderSetup }[view] || renderToday;
+  const fn = { today: renderToday, plan: renderPlan, meals: renderMeals, groceries: renderGroceries, train: renderTrain, gut: renderGut, setup: renderSetup }[view] || renderToday;
   viewEl.innerHTML = fn();
 }
 
@@ -287,6 +313,7 @@ function renderToday() {
       ${info.classes ? timeField("classStart", "Classes start") + timeField("classEnd", "Classes end") : ""}
       ${info.type === "practice" ? timeField("practice", "Practice") : ""}
       ${isGame(info.type) ? timeField("game", "Puck drop") : ""}
+      ${info.type === "away" || info.type === "travel" ? timeField("depart", "Bus or flight leaves") : ""}
     </div>
   </details>
 
@@ -314,7 +341,72 @@ function renderToday() {
     ${zone ? `<p class="note ${zone.z}">${zone.tip}</p>` : `<p class="sub">Enter your recovery to get today's training advice.</p>`}
   </section>
 
-  <p class="foot"><a href="#gut">Log gut check-in →</a></p>`;
+  <form class="addrow event" data-form="event" data-key="${k}"><input type="time" name="time" required aria-label="Time"><input name="label" placeholder="Add to today (meeting, exam...)" autocomplete="off"><button class="btn">Add</button></form>
+
+  <p class="foot"><a href="#gut">Log gut check-in →</a> · <a href="#plan">Plan ahead →</a> · <a href="#setup">Setup</a></p>`;
+}
+
+/* ----- PLAN ----- */
+function renderPlan() {
+  const start = today(), st = S.settings;
+  const rows = Array.from({ length: S.ui.planDays }, (_, n) => {
+    const d = addDays(start, n), info = dayInfo(d), k = info.k, t = info.t;
+    const evs = info.rec.events || [];
+    const key = isGame(info.type) ? "Puck drop " + t12(t.game) : info.type === "practice" ? "Practice " + t12(t.practice) : "";
+    const changed = info.rec.type || info.rec.t || evs.length || info.rec.gym != null || info.rec.classes != null;
+    const tf = (f, label) => `<label>${label}<input type="time" data-bind="days.${k}.t.${f}" value="${esc(t[f])}"></label>`;
+    return `
+    <details class="card pday ${n === 0 ? "now" : ""}" data-day="${k}" ${S.ui.openDay === k ? "open" : ""}>
+      <summary><span class="pdate"><b>${n === 0 ? "Today" : DAYS[info.i]}</b> ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+        <span class="ptype ${info.type}">${TYPES[info.type].icon} ${TYPES[info.type].label}</span>
+        <small>${[key, info.gym ? "Gym" : "", info.classes ? "Classes" : "", evs.length ? evs.length + " event" + (evs.length > 1 ? "s" : "") : ""].filter(Boolean).join(" · ")}${changed ? " · edited" : ""}</small></summary>
+      <div class="chips wrap">${Object.entries(TYPES).map(([id, ty]) =>
+        `<button class="chip ${info.type === id ? "on" : ""}" data-act="settype" data-key="${k}" data-type="${id}">${ty.icon} ${ty.label}</button>`).join("")}
+        <button class="chip ${info.gym ? "on" : ""}" data-act="toggleday" data-key="${k}" data-field="gym">Gym</button>
+        <button class="chip ${info.classes ? "on" : ""}" data-act="toggleday" data-key="${k}" data-field="classes">Classes</button></div>
+      <div class="grid2">${tf("wake", "Wake")}${tf("bed", "Bed")}
+        ${info.gym ? tf("gym", "Gym") : ""}
+        ${info.type === "practice" ? tf("practice", "Practice") : ""}
+        ${isGame(info.type) ? tf("game", "Puck drop") : ""}
+        ${info.type === "away" || info.type === "travel" ? tf("depart", "Bus or flight leaves") : ""}</div>
+      ${evs.length ? `<ul class="evlist">${evs.map((ev, i) => `<li><span>${t12(ev.time)}</span> ${esc(ev.label)} <button class="link" data-act="delevent" data-key="${k}" data-i="${i}">Remove</button></li>`).join("")}</ul>` : ""}
+      <form class="addrow event" data-form="event" data-key="${k}"><input type="time" name="time" required aria-label="Time"><input name="label" placeholder="Add event (exam, team meeting...)" autocomplete="off"><button class="btn">Add</button></form>
+      <details class="preview"><summary>Preview this day</summary><ol class="mini">${timeline(d).map(it => `<li><span>${t12(it.time)}</span>${esc(it.title)}</li>`).join("")}</ol></details>
+      ${changed ? `<button class="link" data-act="resetday" data-key="${k}">Reset this day to your normal week</button>` : ""}
+    </details>`;
+  }).join("");
+
+  const weekly = st.weekly.map((w, i) => ({ ...w, i })).sort((a, b) => a.day - b.day || toMin(a.start) - toMin(b.start));
+  return `
+  <header class="head"><div><h1>Plan</h1><p class="sub">Games, road trips, classes and anything else</p></div><a class="link" href="#setup">⚙ Setup</a></header>
+
+  <section class="card">
+    <h2>Add a road trip</h2>
+    <p class="sub">Marks each day as an away game or travel day and turns classes off. Then open each day below to set puck drop.</p>
+    <form data-form="trip" class="trip">
+      <label>Leave<input type="date" name="from" required></label>
+      <label>Back<input type="date" name="to"></label>
+      <label>Bus leaves<input type="time" name="depart"></label>
+      <button class="btn">Add trip</button>
+    </form>
+  </section>
+
+  ${rows}
+  <div class="actions"><button class="btn ghost" data-act="moredays">${S.ui.planDays > 14 ? "Show 2 weeks" : "Show 6 weeks"}</button></div>
+
+  <section class="card">
+    <h2>Weekly timetable</h2>
+    <p class="sub">Your classes and other weekly things. They show on days with Classes on, and meals that land in a class are marked "pack it".</p>
+    ${weekly.map(w => `
+      <div class="ttrow">
+        <select data-bind="settings.weekly.${w.i}.day" data-num aria-label="Day">${DAYS.map((n, di) => `<option value="${di}" ${Number(w.day) === di ? "selected" : ""}>${n}</option>`).join("")}</select>
+        <input data-bind="settings.weekly.${w.i}.name" value="${esc(w.name)}" aria-label="Name">
+        <input type="time" data-bind="settings.weekly.${w.i}.start" value="${esc(w.start)}" aria-label="Start">
+        <input type="time" data-bind="settings.weekly.${w.i}.end" value="${esc(w.end)}" aria-label="End">
+        <button class="link" data-act="delweekly" data-i="${w.i}" aria-label="Remove">✕</button>
+      </div>`).join("") || `<p class="sub">Nothing yet. Until you add classes, the app uses one block from Setup (${t12(st.times.classStart)} to ${t12(st.times.classEnd)}).</p>`}
+    <button class="btn ghost" data-act="addweekly">Add class or weekly item</button>
+  </section>`;
 }
 
 /* ----- MEALS ----- */
@@ -678,8 +770,8 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]");
   if (!b) return;
   const a = b.dataset.act, ds = b.dataset;
-  if (a === "settype") { day(ds.key).type = ds.type; }
-  else if (a === "toggleday") { const info = dayInfo(fromKey(ds.key)); day(ds.key)[ds.field] = !info[ds.field]; }
+  if (a === "settype") { day(ds.key).type = ds.type; S.ui.openDay = ds.key; }
+  else if (a === "toggleday") { const info = dayInfo(fromKey(ds.key)); day(ds.key)[ds.field] = !info[ds.field]; S.ui.openDay = ds.key; }
   else if (a === "tick") { const r = day(ds.key); r.done ||= {}; r.done[ds.id] = !r.done[ds.id]; }
   else if (a === "week") { S.ui.week = Number(ds.w); }
   else if (a === "newplan") { if (!confirm("Replace this week's meal plan?")) return; S.plans[dkey(weekMonday())] = makePlan(weekMonday()); }
@@ -696,6 +788,11 @@ document.addEventListener("click", async e => {
   else if (a === "resetwo") { if (!confirm("Reset all workouts to the starting version? Your logs stay.")) return; S.workouts = JSON.parse(JSON.stringify(DEFAULT_WORKOUTS)); }
   else if (a === "toggleset") { const list = S.settings[ds.list], i = Number(ds.i); const at = list.indexOf(i); if (at >= 0) list.splice(at, 1); else list.push(i); }
   else if (a === "export") { exportData(); return; }
+  else if (a === "delevent") { day(ds.key).events.splice(Number(ds.i), 1); S.ui.openDay = ds.key; }
+  else if (a === "resetday") { const r = day(ds.key); ["type", "gym", "classes", "t", "events", "wo"].forEach(f => delete r[f]); S.ui.openDay = ds.key; }
+  else if (a === "addweekly") { S.settings.weekly.push({ day: Number(ds.day || 0), start: "09:30", end: "10:50", name: "Class" }); }
+  else if (a === "delweekly") { S.settings.weekly.splice(Number(ds.i), 1); }
+  else if (a === "moredays") { S.ui.planDays = S.ui.planDays > 14 ? 14 : 42; }
   else if (a === "wipe") { if (!confirm("Erase all your data on this phone? Back up first if you want to keep it.")) return; S = defaultState(); }
   else return;
   save(); render();
@@ -727,6 +824,25 @@ document.addEventListener("submit", e => {
   if (!f) return;
   e.preventDefault();
   const kind = f.dataset.form, input = f.querySelector("input"), v = input.value.trim();
+  if (kind === "event") {
+    const time = f.elements.time.value, label = f.elements.label.value.trim();
+    if (!time || !label) return toast("Add a time and a name");
+    (day(f.dataset.key).events ||= []).push({ time, label });
+    S.ui.openDay = f.dataset.key;
+    save(); render(); return;
+  }
+  if (kind === "trip") {
+    const from = f.elements.from.value, to = f.elements.to.value || from, dep = f.elements.depart.value;
+    if (!from || to < from) return toast("Pick a start and end date");
+    for (let d = fromKey(from); dkey(d) <= to; d = addDays(d, 1)) {
+      const k = dkey(d), r = day(k);
+      r.type = isGame(S.settings.weekTypes[dow(d)]) ? "away" : "travel";
+      r.classes = false;
+      if (k === from && dep) (r.t ||= {}).depart = dep;
+    }
+    S.ui.openDay = from;
+    save(); render(); toast("Trip added. Check each day's type and game time below."); return;
+  }
   if (!v) return;
   if (kind === "extra") { const wk = dkey(weekMonday()); (S.groc[wk] ||= { checked: {}, extra: [] }).extra.push(v); }
   if (kind === "plant") { const r = day(dkey(today())); (r.plants ||= []).push(v.toLowerCase()); }
@@ -774,10 +890,11 @@ function importFile(file) {
 /* ---------- navigation ---------- */
 function route() {
   const h = location.hash.slice(1);
-  view = ["today", "meals", "groceries", "train", "gut", "setup"].includes(h) ? h : "today";
+  view = ["today", "plan", "meals", "groceries", "train", "gut", "setup"].includes(h) ? h : "today";
   render(); window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
+document.addEventListener("toggle", e => { const k = e.target.dataset && e.target.dataset.day; if (k && e.target.open) { S.ui.openDay = k; save(); } }, true);
 // Re-render when you come back to the app (e.g. the next morning).
 document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
 route();

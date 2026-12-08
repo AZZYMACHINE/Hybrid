@@ -32,6 +32,13 @@ You can edit any file right on github.com: open the file, tap the pencil icon, c
 
 If something breaks after an edit, it's almost always a missing comma or quote in `data.js`. Use the repo's **History** to see your last change.
 
+## Adding your schedule (no code needed)
+
+- **Plan tab:** open any date in the next 2 or 6 weeks. Set the day type, gym and classes, puck drop, bus time, wake and bed, and add your own events (exam, team meeting). "Preview this day" shows the whole day.
+- **Add a road trip:** pick leave and back dates and the bus time. Each day becomes an away game or travel day with classes off.
+- **Weekly timetable:** add each class once, by weekday. Meals that land in a class get a "pack it" note.
+- **Setup:** your normal week and usual times, used for any day you haven't changed.
+
 ## What's in it
 
 - **Today:** pick the day type (practice, home game, away game, travel, rest) and toggle gym or classes. The day builds itself: meals, pre-game timing, walks, mobility, kitchen-closed time for reflux. Tick things off. Enter your Whoop recovery, sleep and strain for training advice.
