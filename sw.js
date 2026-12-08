@@ -1,6 +1,6 @@
 /* Makes the app work offline. It always tries the internet first, so your
    edits on GitHub show up next time you open the app with a connection. */
-const CACHE = "hybrid-v2";
+const CACHE = "hybrid-v3";
 const FILES = ["./", "index.html", "style.css", "app.js", "data.js", "manifest.json", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {

@@ -306,3 +306,43 @@ const GUT_TIPS = [
 ];
 
 const RED_FLAGS = "See a doctor soon if you notice blood in your stool or black stools, unplanned weight loss, trouble swallowing, vomiting, pain that wakes you up, or symptoms that last more than a few weeks. Bloating, gas, irregularity and reflux together are worth a check-up anyway. This app is general guidance, not medical advice.";
+
+
+/* ---------------------------------------------------------------------
+   SCHEDULE UPDATES
+   Claude adds your schedule here. The app loads each update once (by id)
+   the next time it opens. After that, changes you make in the app win.
+   --------------------------------------------------------------------- */
+const SCHEDULE_UPDATES = [
+  {
+    id: "2026-12-finals",
+    note: "Finals and practice schedule added",
+    days: {
+      "2026-12-07": {"type": "practice", "t": {"practice": "16:15", "practiceEnd": "17:15"}},
+      "2026-12-08": {"type": "practice", "t": {"practice": "16:15", "practiceEnd": "17:15"}},
+      "2026-12-09": {"type": "practice", "t": {"practice": "16:15", "practiceEnd": "17:15"}},
+      "2026-12-10": {"type": "practice", "t": {"practice": "16:15", "practiceEnd": "17:15"}},
+      "2026-12-11": {"type": "rest"},
+      "2026-12-12": {"type": "rest", "classes": false, "events": [{"time": "09:00", "end": "11:00", "label": "Business 100 final", "note": "Solid breakfast 1-2 h before, bring water"}]},
+      "2026-12-13": {"type": "rest", "classes": false},
+      "2026-12-14": {"type": "practice", "t": {"practice": "16:15", "practiceEnd": "17:15"}, "classes": false},
+      "2026-12-15": {"type": "practice", "t": {"practice": "16:15", "practiceEnd": "17:15"}, "classes": false, "events": [{"time": "19:00", "end": "22:00", "label": "Sociology 100 final", "note": "Eat dinner right after practice, bring water and a snack"}]},
+      "2026-12-16": {"type": "practice", "t": {"practice": "16:15", "practiceEnd": "17:15"}, "classes": false},
+      "2026-12-17": {"type": "practice", "t": {"practice": "16:15", "practiceEnd": "17:15"}, "classes": false},
+      "2026-12-18": {"type": "rest", "classes": false},
+      "2026-12-19": {"type": "rest", "classes": false, "events": [{"time": "14:00", "end": "17:00", "label": "English 100 final", "note": "Eat lunch 1-2 h before, bring water"}]},
+      "2026-12-20": {"type": "rest", "classes": false},
+      "2026-12-21": {"classes": false},
+      "2026-12-22": {"classes": false},
+      "2026-12-23": {"classes": false},
+      "2026-12-24": {"classes": false},
+      "2026-12-25": {"type": "rest", "classes": false},
+      "2026-12-26": {"type": "rest", "classes": false},
+      "2026-12-27": {"type": "rest", "classes": false},
+      "2026-12-28": {"classes": false},
+      "2026-12-29": {"classes": false},
+      "2026-12-30": {"classes": false},
+      "2026-12-31": {"classes": false}
+    }
+  }
+];

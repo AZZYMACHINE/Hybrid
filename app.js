@@ -47,7 +47,7 @@ function defaultState() {
       times: {
         wake: "06:45", bed: "23:00", gameBed: "00:30",
         gym: "07:30", classStart: "09:30", classEnd: "14:30",
-        practice: "16:30", game: "19:30", depart: "",
+        practice: "16:30", practiceEnd: "", game: "19:30", depart: "",
         breakfast: "07:30", snack1: "10:30", lunch: "12:30", snack2: "15:00", dinner: "18:30"
       }
     },
@@ -57,6 +57,7 @@ function defaultState() {
     workouts: JSON.parse(JSON.stringify(DEFAULT_WORKOUTS)),
     logs: {},       // per date: { wo, sets: { exerciseId: [{w, r}] } }
     weights: {},    // per date: body weight in lb
+    applied: {},    // schedule updates from data.js already loaded
     ui: { week: 0, progEx: "trapdl", hideChecked: false, planDays: 14, openDay: "" }
   };
 }
@@ -200,10 +201,13 @@ function timeline(d) {
   const clash = time => busy.some(([a, b]) => toMin(time) >= a && toMin(time) < b);
   const meal = (time, slot, prefix) => {
     const r = R(meals[slot]);
-    if (r) add(time, slot, (prefix || SLOT_LABEL[slot]) + ": " + r.name, (clash(time) ? "In class: pack it. " : "") + mealLine(r.id), "meal", r.id);
+    if (r) add(time, slot, (prefix || SLOT_LABEL[slot]) + ": " + r.name, (clash(time) ? "Busy then: eat before or pack it. " : "") + mealLine(r.id), "meal", r.id);
   };
   // Your own events for this date
-  (info.rec.events || []).forEach((ev, n) => add(ev.time, "ev" + n, ev.label, "", "plan"));
+  (info.rec.events || []).forEach((ev, n) => {
+    add(ev.time, "ev" + n, ev.label, [ev.end ? "Until " + t12(ev.end) : "", ev.note || ""].filter(Boolean).join(". "), "plan");
+    if (ev.end) busy.push([toMin(ev.time), toMin(ev.end)]);
+  });
 
   add(t.wake, "wake", "Wake up", "Big glass of water, daylight, then log Whoop and gut check-in", "life");
 
@@ -225,8 +229,8 @@ function timeline(d) {
   let dinnerTime = t.dinner, kitchen = true;
   if (info.type === "practice") {
     meal(t.snack2, "snack2");
-    add(t.practice, "practice", "Practice", "Bring a water bottle with electrolytes", "train");
-    const after = toMin(t.practice) + 120;
+    add(t.practice, "practice", "Practice", (t.practiceEnd ? "Until " + t12(t.practiceEnd) + ". " : "") + "Bring a water bottle with electrolytes", "train");
+    const after = t.practiceEnd ? toMin(t.practiceEnd) + 60 : toMin(t.practice) + 120;
     if (after > toMin(dinnerTime)) dinnerTime = fromMin(after);
     add(fromMin(after - 15), "mobility", "Mobility flush (10 min)", "Hips, groin and back after skating", "move");
   } else if (isGame(info.type)) {
@@ -311,7 +315,7 @@ function renderToday() {
       ${timeField("wake", "Wake")}${timeField("bed", "Bed")}
       ${info.gym ? timeField("gym", "Gym") : ""}
       ${info.classes ? timeField("classStart", "Classes start") + timeField("classEnd", "Classes end") : ""}
-      ${info.type === "practice" ? timeField("practice", "Practice") : ""}
+      ${info.type === "practice" ? timeField("practice", "Practice") + timeField("practiceEnd", "Practice ends") : ""}
       ${isGame(info.type) ? timeField("game", "Puck drop") : ""}
       ${info.type === "away" || info.type === "travel" ? timeField("depart", "Bus or flight leaves") : ""}
     </div>
@@ -359,17 +363,17 @@ function renderPlan() {
     <details class="card pday ${n === 0 ? "now" : ""}" data-day="${k}" ${S.ui.openDay === k ? "open" : ""}>
       <summary><span class="pdate"><b>${n === 0 ? "Today" : DAYS[info.i]}</b> ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
         <span class="ptype ${info.type}">${TYPES[info.type].icon} ${TYPES[info.type].label}</span>
-        <small>${[key, info.gym ? "Gym" : "", info.classes ? "Classes" : "", evs.length ? evs.length + " event" + (evs.length > 1 ? "s" : "") : ""].filter(Boolean).join(" · ")}${changed ? " · edited" : ""}</small></summary>
+        <small>${[key, info.gym ? "Gym" : "", info.classes ? "Classes" : "", evs.length ? evs.length + " event" + (evs.length > 1 ? "s" : "") : "", changed ? "edited" : ""].filter(Boolean).join(" · ")}</small></summary>
       <div class="chips wrap">${Object.entries(TYPES).map(([id, ty]) =>
         `<button class="chip ${info.type === id ? "on" : ""}" data-act="settype" data-key="${k}" data-type="${id}">${ty.icon} ${ty.label}</button>`).join("")}
         <button class="chip ${info.gym ? "on" : ""}" data-act="toggleday" data-key="${k}" data-field="gym">Gym</button>
         <button class="chip ${info.classes ? "on" : ""}" data-act="toggleday" data-key="${k}" data-field="classes">Classes</button></div>
       <div class="grid2">${tf("wake", "Wake")}${tf("bed", "Bed")}
         ${info.gym ? tf("gym", "Gym") : ""}
-        ${info.type === "practice" ? tf("practice", "Practice") : ""}
+        ${info.type === "practice" ? tf("practice", "Practice") + tf("practiceEnd", "Practice ends") : ""}
         ${isGame(info.type) ? tf("game", "Puck drop") : ""}
         ${info.type === "away" || info.type === "travel" ? tf("depart", "Bus or flight leaves") : ""}</div>
-      ${evs.length ? `<ul class="evlist">${evs.map((ev, i) => `<li><span>${t12(ev.time)}</span> ${esc(ev.label)} <button class="link" data-act="delevent" data-key="${k}" data-i="${i}">Remove</button></li>`).join("")}</ul>` : ""}
+      ${evs.length ? `<ul class="evlist">${evs.map((ev, i) => `<li><span>${t12(ev.time)}${ev.end ? "–" + t12(ev.end) : ""}</span> ${esc(ev.label)} <button class="link" data-act="delevent" data-key="${k}" data-i="${i}">Remove</button></li>`).join("")}</ul>` : ""}
       <form class="addrow event" data-form="event" data-key="${k}"><input type="time" name="time" required aria-label="Time"><input name="label" placeholder="Add event (exam, team meeting...)" autocomplete="off"><button class="btn">Add</button></form>
       <details class="preview"><summary>Preview this day</summary><ol class="mini">${timeline(d).map(it => `<li><span>${t12(it.time)}</span>${esc(it.title)}</li>`).join("")}</ol></details>
       ${changed ? `<button class="link" data-act="resetday" data-key="${k}">Reset this day to your normal week</button>` : ""}
@@ -886,6 +890,31 @@ function importFile(file) {
   };
   reader.readAsText(file);
 }
+
+/* ---------- schedule updates from data.js ---------- */
+// Each update is applied once. After that, your own edits in the app win.
+function applyScheduleUpdates() {
+  if (typeof SCHEDULE_UPDATES === "undefined") return;
+  S.applied ||= {};
+  for (const u of SCHEDULE_UPDATES) {
+    if (S.applied[u.id]) continue;
+    for (const [k, v] of Object.entries(u.days || {})) {
+      const r = day(k);
+      if (v.type) r.type = v.type;
+      if (v.gym != null) r.gym = v.gym;
+      if (v.classes != null) r.classes = v.classes;
+      if (v.t) r.t = { ...(r.t || {}), ...v.t };
+      for (const ev of v.events || []) {
+        r.events ||= [];
+        if (!r.events.some(e => e.time === ev.time && e.label === ev.label)) r.events.push({ ...ev });
+      }
+    }
+    S.applied[u.id] = true;
+    save();
+    if (u.note) setTimeout(() => toast(u.note), 600);
+  }
+}
+applyScheduleUpdates();
 
 /* ---------- navigation ---------- */
 function route() {
